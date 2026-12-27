@@ -255,8 +255,11 @@ def run():
                                 total_tokens = perf["total_tokens"]
                                 num_responses = perf.get("total_prompts", len(prompts))
 
+                                # Window = generation only, on the wall clock the Ray monitor uses.
                                 energy = monitor.compute_metrics(
-                                    duration, total_tokens, num_responses
+                                    duration, total_tokens, num_responses,
+                                    start_time=perf.get("generation_start_s"),
+                                    end_time=perf.get("generation_end_s"),
                                 )
                                 print(energy.summary())
 

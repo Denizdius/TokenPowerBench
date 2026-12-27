@@ -431,6 +431,8 @@ class VLLMRayDataEngine:
         metrics = {
             "total_prompts": len(results),
             "total_time_s": total_time,
+            "generation_start_s": t0,
+            "generation_end_s": t1,
             "total_tokens": total_tokens,
             "avg_processing_time_s": 0.0,
             "throughput_tokens_per_s": total_tokens / total_time if total_time > 0 else 0,
