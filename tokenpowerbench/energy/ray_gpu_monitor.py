@@ -67,6 +67,8 @@ class RayClusterGPUEnergyMonitor(EnergyMonitor):
         nodes = gpu_alive_nodes()
         if not nodes:
             raise RuntimeError("No alive Ray nodes with GPUs.")
+        self._node_ids = [node["NodeID"] for node in nodes]
+        self._column_labels = []
         from .ray_gpu_sampler import RayGPUSampler
 
         self._samplers = []
@@ -124,6 +126,20 @@ class RayClusterGPUEnergyMonitor(EnergyMonitor):
             })
         self._samples["gpu"] = merged
         self._cluster_gpus = sum(trace["n_gpus"] for trace in usable)
+        # One (node_id, local_gpu_index) per merged column, in the same order as the columns.
+        labels = []
+        node_ids = getattr(self, "_node_ids", [])
+        for position, trace in enumerate(traces):
+            if not trace.get("power"):
+                continue
+            node_id = node_ids[position] if position < len(node_ids) else f"node{position}"
+            for local in range(len(trace["power"][0])):
+                labels.append((node_id, local))
+        self._column_labels = labels
+
+    def column_labels(self) -> list:
+        """(node_id, local GPU index) for each merged column; empty if no trace was collected."""
+        return list(getattr(self, "_column_labels", []))
 
     def _selected_columns(self, width: int) -> list[int]:
         if self._explicit_indices is not None:

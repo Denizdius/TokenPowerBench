@@ -313,6 +313,40 @@ def run():
                                         else None
                                     ),
                                 }
+                                # Per GPU across all nodes. "mj_per_job_token" divides each GPU's
+                                # generation-window energy by the job's total output tokens, so the
+                                # per-GPU values add up to gpu_mj_per_token.
+                                job_tokens = energy.total_output_tokens
+                                labels = monitor.column_labels() if hasattr(monitor, "column_labels") else []
+                                per_gpu = []
+                                for position, column in enumerate(energy.gpus_included_for_energy):
+                                    energy_j = energy.per_gpu_energy_j.get(column)
+                                    node_id, local = (
+                                        labels[column] if column < len(labels) else (None, column)
+                                    )
+                                    per_gpu.append({
+                                        "column": column,
+                                        "node_id": node_id,
+                                        "local_gpu_index": local,
+                                        "generation_energy_j": energy_j,
+                                        "generation_avg_power_w": energy.per_gpu_power_w.get(column),
+                                        "mj_per_job_token": (
+                                            energy_j / job_tokens * 1000.0
+                                            if energy_j is not None and job_tokens > 0 else None
+                                        ),
+                                    })
+                                result["energy_metrics"]["per_gpu"] = per_gpu
+                                result["energy_metrics"]["per_gpu_sum_mj_per_job_token"] = (
+                                    sum(g["mj_per_job_token"] for g in per_gpu)
+                                    if per_gpu and all(g["mj_per_job_token"] is not None for g in per_gpu)
+                                    else None
+                                )
+                                result["energy_metrics"]["total_output_tokens"] = job_tokens
+                                result["energy_metrics"]["generation_window"] = {
+                                    "start_s": perf.get("generation_start_s"),
+                                    "end_s": perf.get("generation_end_s"),
+                                    "clock": "wall (time.time)",
+                                }
 
                                 with open(fname, "w") as f:
                                     json.dump(result, f, indent=2, ensure_ascii=False)
