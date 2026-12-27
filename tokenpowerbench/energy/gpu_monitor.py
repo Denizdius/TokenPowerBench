@@ -186,6 +186,40 @@ class GPUEnergyMonitor(EnergyMonitor):
             return None
         return value
 
+    def counter_snapshot(self):
+        """Read NVML's cumulative energy counter (mJ since driver load) for each selected GPU.
+
+        Returns {physical_index: mJ or None}. Take one snapshot at the window start and one
+        at the window end, then pass both to counter_energy_j. A failed read is None, never 0.
+        """
+        snapshot = {}
+        for device, handle in zip(self._devices, self._handles):
+            index = device["index"]
+            try:
+                snapshot[index] = float(self._nvml.nvmlDeviceGetTotalEnergyConsumption(handle))
+            except Exception as exc:
+                snapshot[index] = None
+                self._sample_errors[f"counter:{index}"] = str(exc)
+        return snapshot
+
+    @staticmethod
+    def counter_energy_j(before, after):
+        """Per-GPU joules between two counter_snapshot results.
+
+        A GPU is None when either read failed or the counter went backwards, so no
+        energy is ever invented for a window that was not measured.
+        """
+        if before.keys() != after.keys():
+            raise ValueError("Counter snapshots must cover the same GPUs")
+        result = {}
+        for index in before:
+            b, a = before[index], after[index]
+            if b is None or a is None or not (math.isfinite(a) and math.isfinite(b)) or a < b:
+                result[index] = None
+            else:
+                result[index] = (a - b) / 1000.0
+        return result
+
     def _sample_gpu(self):
         powers, memory_mb, utilization_pct, sm_mhz, mem_mhz = [], [], [], [], []
         for device, handle in zip(self._devices, self._handles):

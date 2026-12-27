@@ -79,6 +79,29 @@ class IntegrationTests(unittest.TestCase):
         result = full.integrate_energy_counter([(0, 900_000), (1, 100_000), (2, 300_000)], 0, 2)
         self.assertIsNone(result["energy_j"])
 
+    def test_nvml_counter_difference_is_per_gpu_and_never_zero_filled(self):
+        before = {0: 1_000_000.0, 1: 2_000_000.0, 2: None, 3: 5_000_000.0}
+        after = {0: 4_000_000.0, 1: 1_500_000.0, 2: 9_000_000.0, 3: None}
+        result = GPUEnergyMonitor.counter_energy_j(before, after)
+        self.assertEqual(result[0], 3000.0)   # 3e6 mJ = 3000 J
+        self.assertIsNone(result[1])          # counter went backwards
+        self.assertIsNone(result[2])          # start read failed
+        self.assertIsNone(result[3])          # end read failed
+        with self.assertRaises(ValueError):
+            GPUEnergyMonitor.counter_energy_j({0: 1.0}, {0: 2.0, 1: 3.0})
+
+    def test_counter_snapshot_records_failed_reads_as_none(self):
+        monitor = GPUEnergyMonitor.__new__(GPUEnergyMonitor)
+        monitor._devices = [{"index": 0}, {"index": 1}]
+        monitor._handles = ["h0", "h1"]
+        monitor._sample_errors = {}
+        nvml = Mock()
+        nvml.nvmlDeviceGetTotalEnergyConsumption.side_effect = [12_000.0, RuntimeError("busy")]
+        monitor._nvml = nvml
+        snapshot = monitor.counter_snapshot()
+        self.assertEqual(snapshot, {0: 12_000.0, 1: None})
+        self.assertIn("counter:1", monitor._sample_errors)
+
     def test_prefill_and_decode_partition_nonconstant_energy(self):
         readings = [(0, 20), (0.2, 150), (1.6, 40), (2, 300), (3, 70)]
         whole = integrate_power(readings, 0.1, 2.7, min_samples=0)
